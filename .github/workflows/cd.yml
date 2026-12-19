@@ -1,0 +1,61 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      production_approval:
+        description: 'Owner approval token required to allow the production gate to run'
+        required: false
+        default: ''
+
+# Deployment commands are deliberately absent: no real target or credentials are
+# configured in this repository. Both gates fail closed so the workflow cannot be
+# misread as a successful deployment. Production additionally requires an explicit
+# workflow_dispatch approval token plus any GitHub environment protection rules.
+
+jobs:
+  staging-gate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Verify staging deployment configuration
+        shell: bash
+        env:
+          STAGING_DEPLOY_TARGET: ${{ vars.STAGING_DEPLOY_TARGET }}
+        run: |
+          if [ -z "$STAGING_DEPLOY_TARGET" ]; then
+            echo "STAGING_DEPLOY_TARGET is not configured. No deployment performed."
+            exit 1
+          fi
+          echo "A staging target is configured but no deployment actions are defined. Configure real credentials and deployment steps first."
+          exit 1
+
+  production-gate:
+    needs: staging-gate
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Require explicit owner approval token
+        shell: bash
+        env:
+          PRODUCTION_APPROVAL: ${{ inputs.production_approval }}
+        run: |
+          if [ "$PRODUCTION_APPROVAL" != "DEPLOY-PHASE5-APPROVED" ]; then
+            echo "Explicit owner approval token is required. No deployment performed."
+            exit 1
+          fi
+      - name: Verify production deployment configuration
+        shell: bash
+        env:
+          PRODUCTION_DEPLOY_TARGET: ${{ vars.PRODUCTION_DEPLOY_TARGET }}
+        run: |
+          if [ -z "$PRODUCTION_DEPLOY_TARGET" ]; then
+            echo "PRODUCTION_DEPLOY_TARGET is not configured. No deployment performed."
+            exit 1
+          fi
+          echo "A production target is configured but no deployment actions are defined. Configure real credentials and deployment steps first."
+          exit 1

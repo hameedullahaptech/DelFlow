@@ -1,0 +1,183 @@
+Authoritative SRS direct-extract excerpts for Phase 1/2 final closure audit
+Source: PHASE-1-2-SRS-DIRECT-EXTRACT.txt; SHA-256 976c270a7d6f5308d1e770980f6bb18be0195b208400d5fabe417a7c36b04c7e
+--- Project description 2000 (extract line 136) ---
+  135: Validation Rules 
+  136: ● name: 1-200 chars, required. ● description: max 2000 chars, optional. ● status: enum active | archived. 
+  137: API Endpoints Method Route Description Permission GET /projects List projects the user belongs to Authenticated GET /projects/:id Get project detail Project member POST /projects Create project projects:create PATCH /projects/:id Update project Project owner/manager DELETE /projects/:id Archive/delete project Project owner POST /projects/:id/members Add member Project owner/manager DELETE /projects/:id/members/:userId Remove member Project owner/manager PATCH /projects/:id/members/:userId Change member's project role Project owner 
+  138: Database Tables: projects, project_members 
+--- HTTPS/TLS (extract line 239) ---
+  237: 3. Non-Functional Requirements 
+  238: 3.1 Security 
+  239: ● All traffic over HTTPS (TLS terminated at the load balancer/reverse proxy in production). 
+  240: ● Passwords hashed with bcrypt (cost factor 12); refresh/reset tokens hashed with SHA-256 
+  241: before storage. 
+  242: ● Helmet middleware for secure HTTP headers; CORS allow-list restricted to known frontend 
+--- Password/token hashing + Helmet/CORS (extract line 241) ---
+  239: ● All traffic over HTTPS (TLS terminated at the load balancer/reverse proxy in production). 
+  240: ● Passwords hashed with bcrypt (cost factor 12); refresh/reset tokens hashed with SHA-256 
+  241: before storage. 
+  242: ● Helmet middleware for secure HTTP headers; CORS allow-list restricted to known frontend 
+  243: origins. 
+  244: ● Input validation on every DTO via class-validator; output shaping via class-transformer 
+  245: (@Exclude() on password hashes etc.). 
+--- DTO validation and @Exclude (extract line 245) ---
+  243: origins. 
+  244: ● Input validation on every DTO via class-validator; output shaping via class-transformer 
+  245: (@Exclude() on password hashes etc.). 
+  246: ● Rate limiting (Section 14) on auth endpoints and globally via @nestjs/throttler backed by 
+  247: Redis. 
+  248: ● RBAC enforced via a global PermissionsGuard reading a @RequirePermissions() decorator. ● SQL injection prevented by Prisma's parameterized queries (no raw SQL without parameter 
+--- Throttler (extract line 246) ---
+  244: ● Input validation on every DTO via class-validator; output shaping via class-transformer 
+  245: (@Exclude() on password hashes etc.). 
+  246: ● Rate limiting (Section 14) on auth endpoints and globally via @nestjs/throttler backed by 
+  247: Redis. 
+  248: ● RBAC enforced via a global PermissionsGuard reading a @RequirePermissions() decorator. ● SQL injection prevented by Prisma's parameterized queries (no raw SQL without parameter 
+  249: binding). 
+--- p95 (extract line 253) ---
+  251: gitignored. 
+  252: 3.2 Performance 
+  253: ● API p95 response time target: < 200ms for reads, < 400ms for writes, under normal load. 
+  254: ● Database indexes on all foreign keys and frequently filtered columns (Section 4). ● N+1 queries avoided via Prisma include/select and DataLoader-style batching where needed. ● Pagination mandatory (cursor or offset) on every list endpoint; default page size 20, max 100. 
+  255: 3.3 Scalability 
+--- DLQ (extract line 268) ---
+  266: ● Domain errors thrown as typed exceptions (NotFoundException, ForbiddenException, custom 
+  267: BusinessRuleException) — never raw Error. 
+  268: ● BullMQ jobs use exponential backoff retry (Section 13) and move to a dead-letter queue after 
+  269: exhausting retries, with an alert logged. 
+  270: 3.6 Logging
+  271: 
+--- common folder (extract line 280) ---
+  278: lightweight in-process EventEmitter (@nestjs/event-emitter), never by importing another 
+  279: module's repository directly. 
+  280: ● Shared code lives in common/ (Section 10), imported by any module, never the reverse. 
+  281: 3.8 Testing 
+  282: ● Unit tests (Jest) for services/business logic — target 80% coverage on *.service.ts files. 
+  283: ● Integration tests for controllers using Nest's TestingModule + an ephemeral test database. ● E2E tests (Playwright) for critical user flows: login, create project, create task, comment. 
+--- partial deleted_at index (extract line 375) ---
+  373: uuid, FK → 
+  374: users.id not null (initial creator; project can have multiple owners via project_members) organization_id uuid, nullable reserved for multi-tenancy (Section 23) created_at / updated_at / deleted_at timestamptz 
+  375: Indexes: index on owner_id, index on status, partial index on deleted_at IS NULL. 
+  376: Relationships: 1—N project_members, tasks. 
+  377: 4.8 project_members 
+  378: Column Type Notes id uuid, PK project_id 
+--- GIN FTS (extract line 395) ---
+  393: not null due_date date nullable completed_at timestamptz nullable created_at / updated_at / deleted_at timestamptz 
+  394: Indexes: index on project_id, assignee_id, status, due_date; composite index (project_id, 
+  395: status) for board queries; GIN index on to_tsvector(title || description) for search (Section 
+  396: 18). Relationships: 1—N task_comments, task_attachments. 
+  397: 4.10 task_comments 
+  398: Column Type Notes id uuid, PK task_id 
+--- assignee 422 (extract line 522) ---
+  520: ● Validation: title required 1-255 chars; priority in enum; assigneeId must be an existing 
+  521: member of the project (checked in service layer, not just DB FK); dueDate >= today. 
+  522: ● Response 201: full task object including status: "todo", createdBy, timestamps. ● Errors: 403 (not a project member), 404 (project not found), 422 (assignee not a member). 
+  523: 6.4 PATCH /tasks/:id/status 
+  524: ● Route: PATCH /api/v1/tasks/:id/status 
+  525: ● Request: { "status": "done" } ● Business logic: sets completedAt = now() when transitioning into done; clears it otherwise; 
+  526: emits a task.status_changed event consumed by the Notification module. 
+--- common folder (folder tree) (extract line 607) ---
+  605: ● config/ — Every environment variable is read once here via @nestjs/config with Joi/Zod 
+  606: validation at boot; the rest of the app injects typed config objects, never process.env directly. 
+  607: ● common/ — Nothing here knows about a specific business domain (no "Task" imports); if it 
+  608: needs domain knowledge, it belongs in a modules/* folder instead. 
+  609: ● database/prisma/ — A single PrismaService (extends PrismaClient) is provided app-wide; 
+  610: modules inject it, never instantiate their own client. 
+--- Section 3.8/3.9 testing Docker CI (extract lines 281-287) ---
+  281: 3.8 Testing 
+  282: ● Unit tests (Jest) for services/business logic — target 80% coverage on *.service.ts files. 
+  283: ● Integration tests for controllers using Nest's TestingModule + an ephemeral test database. ● E2E tests (Playwright) for critical user flows: login, create project, create task, comment. 
+  284: 3.9 Deployment 
+  285: ● Docker Compose for local dev (Postgres, Redis, API, Web, Adminer/pgAdmin). 
+  286: ● Multi-stage Dockerfiles producing minimal production images. ● CI (GitHub Actions) runs lint → test → build on every PR; CD deploys main to staging 
+  287: automatically, production via manual approval gate. 
+--- Section 6.1 login response shape (extract lines 483-501) ---
+  483: <accessToken> unless marked Public. Below are representative full-detail specs for the 
+  484: core flows; every other endpoint follows the same envelope shape (see Section 2 
+  485: tables for the full route list per module). 
+  486: 6.1 POST /auth/login 
+  487: ● Method / Route: POST /api/v1/auth/login 
+  488: ● Description: Authenticate a user with email + password. ● Authorization: Public ● Request Body: 
+  489: json {
+  490: "email": "jane@company.com",
+  491: "password": "Str0ngPass!"
+  492: } 
+  493: ● Validation: email valid + required; password required, min 8 chars. 
+  494: ● Response 200: 
+  495: json {
+  496: "accessToken": "eyJhbGciOi...",
+  497: "refreshToken": "8f14e45f-ceea-4...",
+  498: "user": {
+  499: "id": "uuid",
+  500: "email": "jane@company.com",
+  501: "firstName": "Jane",
+--- Section 13.4/13.6 queue failure and Redis separation (extract lines 663-684) ---
+  663: Queues (one BullMQ Queue per concern): 
+  664: Queue Purpose email Transactional emails (welcome, password reset, mention, assignment) notifications Fan-out in-app notification creation reminders Due-soon task reminders (delayed jobs) reports CSV/PDF report generation (long-running) imports CSV bulk task/user import processing scheduler Repeatable jobs: daily summary, weekly report, cleanup 
+  665: 13.3 Workers 
+  666: Each queue has a matching processor in src/workers/, run either in-process (dev) or as 
+  667: a separate worker entrypoint/container in production (node dist/worker.js), so worker 
+  668: concurrency scales independently from API replica count. 
+  669: 13.4 Retries & Dead Letter Queue 
+  670: ● Default job options: attempts: 5, backoff: { type: 'exponential', delay: 2000 }. 
+  671: ● On final failure, BullMQ marks the job failed; a listener writes it to bullmq_jobs with status = 
+  672: 'failed' and the error message, and (for critical queues like email) publishes to a dead-letter 
+  673: queue for manual inspection/replay via an admin endpoint. 
+  674: 13.5 Delayed & Scheduled Jobs 
+  675: ● Delayed: due-date reminders are enqueued at task-creation/update time with delay = 
+  676: dueDate - reminderWindow, e.g. 24 hours before dueDate.
+  677: 
+  678: === PAGE 37 ===
+  679: ● Scheduled (repeatable): scheduler queue registers cron-pattern repeatable jobs at app boot: o Daily summary email — 0 8 * * * o Weekly report digest — 0 8 * * 1 o Expired-token cleanup — 0 3 * * * 
+  680: 13.6 Redis Integration 
+  681: BullMQ uses the same Redis instance as the application cache but a separate logical 
+  682: DB index (REDIS_DB_QUEUE=1 vs REDIS_DB_CACHE=0) so queue key scans don't collide 
+  683: with cache key scans. 
+  684: 13.7 Example Jobs 
+--- Section 20 commit naming (extract lines 773-777) ---
+  773: without ever showing stale counts after the user's own actions. 
+  774:  20. Coding Standards 
+  775: Category Convention Folder naming kebab-case (task-comments/) File naming kebab-case.type.ts (create-task.dto.ts, tasks.service.ts) Component naming PascalCase (TaskCard.tsx) API naming Plural nouns, kebab-case routes (/task-comments, not /taskComments) Database naming snake_case tables/columns, singular enum type names, plural table names Commit naming Conventional Commits: feat(tasks): add status transition endpoint Git branching 
+  776: Trunk-based with short-lived feature branches: feature/…, fix/…, chore/…, squash-merged into main via PR 
+  777: Error handling Always throw typed Nest exceptions; never swallow errors silently; log at the boundary Validation DTO + class-validator decorators on every request body/query; Zod schema mirrored on the frontend Documentation Swagger decorators (@ApiOperation, @ApiResponse) on every controller method — this document's Section 6 is generated from/kept in sync with the live Swagger spec Comments Explain why, not what; no commented-out code committed
+--- Section 3.6 logging and correlation (extract lines 270-274) ---
+  270: 3.6 Logging
+  271: 
+  272: === PAGE 14 ===
+  273: ● Structured JSON logs (pino or Nest's built-in logger configured for JSON) with a request 
+  274: correlation ID (x-request-id) propagated through guards/interceptors/queue jobs. 
+--- Section 2.4 static permission catalog (extract lines 120-123) ---
+  120: Business Rules 
+  121: ● Permissions are seeded at migration time from a static list (module:action naming, e.g. 
+  122: projects:create) and are not user-creatable — they represent actual guarded code paths. 
+  123: API Endpoints Method Route Description Permission GET /permissions List all available permissions roles:read 
+--- Section 2.10 object storage (extract lines 174-181) ---
+  174: User Stories 
+  175: ● As a member, I can upload one or more files to a task. ● As a member, I can download or delete an attachment I uploaded. 
+  176: Business Rules 
+  177: ● Max file size 25MB; allowed types: images, PDFs, docs, spreadsheets, zip. ● Files are stored in object storage (S3-compatible; local disk volume in dev via Docker) — the 
+  178: DB stores only the object key/URL and metadata, never the binary. 
+  179: ● Deleting a task cascades (soft) delete to its attachments' DB rows; the underlying object is 
+  180: reaped by a scheduled cleanup job (Section 13). 
+  181: Validation Rules 
+--- Section 16 notification delivery (extract lines 698-712) ---
+  698: 16. Notification Service 
+  699: Designed as an independent module (modules/notification/) so it can be lifted into its 
+  700: own microservice later with minimal change to its public interface. 
+  701: ● Channels today: Email (SMTP via a provider like SES/Postmark), In-App (notifications table + 
+  702: GET /notifications). 
+  703: ● Channels reserved for later: Push (mobile/web push via FCM/APNs), SMS (Twilio) — the 
+  704: NotificationChannel interface is defined now (send(userId, payload)) so adding a channel 
+  705: means implementing one interface, not touching call sites. 
+  706: ● Templates: Handlebars/MJML templates stored under modules/notification/templates/, one 
+  707: per NotificationType; a TemplateRenderer service resolves type → template and injects 
+  708: payload data. 
+  709: ● Queue: All sends go through the email BullMQ queue (Section 13); in-app notifications are 
+  710: written synchronously (cheap DB insert) but the email companion is always async. 
+  711: ● Retry: Inherits BullMQ's exponential backoff (Section 13.4); failed sends after exhausting 
+  712: retries are logged to bullmq_jobs and surfaced on an admin "failed notifications" view. 
+--- Section 4.13 audit log fields (extract lines 420-423) ---
+  420: Column Type Notes id uuid, PK user_id 
+  421: uuid, FK → users.id (set null) 
+  422: nullable — actor; null for system jobs module varchar(50) e.g. 'tasks' action varchar(50) e.g. 'update', 'delete' entity_id uuid id of the affected row old_data jsonb nullable new_data jsonb nullable ip_address inet nullable created_at timestamptz default now() 
+  423: Indexes: index on (module, entity_id), index on user_id, index on created_at. Append-only 

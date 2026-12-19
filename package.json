@@ -1,0 +1,53 @@
+{
+  "name": "delflow",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @delflow/backend --filter @delflow/frontend dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:coverage": "pnpm --filter @delflow/backend test:coverage",
+    "test:integration": "pnpm --filter @delflow/backend test:e2e",
+    "test:e2e": "playwright test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "format:check:phase5": "prettier --check \"docs/PHASE-5-*.md\" \"backend/src/**/*.ts\" \"backend/test/**/*.spec.ts\" \"backend/jest.config.ts\" \"frontend/src/**/*.{ts,tsx}\" \"frontend/tests/**/*.{ts,tsx}\" \"frontend/jest.config.ts\" \".github/workflows/*.yml\" \"package.json\"",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "db:generate": "pnpm --filter @delflow/backend db:generate",
+    "db:migrate": "pnpm --filter @delflow/backend db:migrate",
+    "db:studio": "pnpm --filter @delflow/backend db:studio",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx,json,md,yml,yaml,css}": "prettier --write",
+    "*.{ts,tsx}": [
+      "eslint --fix"
+    ]
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "husky": "9.1.7",
+    "lint-staged": "15.5.2",
+    "prettier": "3.6.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "prisma",
+      "redis-memory-server"
+    ],
+    "overrides": {
+      "postcss": "8.5.33",
+      "effect": "3.22.1",
+      "deepmerge-ts": "8.0.2"
+    }
+  }
+}

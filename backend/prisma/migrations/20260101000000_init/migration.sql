@@ -1,0 +1,4 @@
+-- Phase 0 baseline migration.
+-- The foundation requires connectivity and migration infrastructure only;
+-- business tables are added in the phase that owns each domain.
+-- PostgreSQL extensions required by future phases will be added with their domain migration.

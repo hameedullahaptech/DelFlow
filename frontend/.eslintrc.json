@@ -1,0 +1,36 @@
+{
+  "root": true,
+  "extends": ["next/core-web-vitals", "next/typescript", "prettier"],
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "axios",
+            "message": "HTTP calls belong in src/services; use a service function instead."
+          }
+        ],
+        "patterns": ["**/axios"]
+      }
+    ],
+    "@typescript-eslint/no-explicit-any": "error",
+    "@typescript-eslint/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/services/**/*.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    {
+      "files": ["tests/**/*.ts", "tests/**/*.tsx", "jest.setup.ts"],
+      "rules": {
+        "@typescript-eslint/no-explicit-any": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["node_modules/", ".next/", "coverage/", "next-env.d.ts"]
+}

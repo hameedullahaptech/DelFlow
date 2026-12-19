@@ -1,0 +1,45 @@
+# Dependencies / builds
+node_modules/
+dist/
+build/
+.next/
+out/
+coverage/
+test-results/
+playwright-report/
+
+# Environment files (keep templates only)
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Local data / dumps / backups
+dump.rdb
+*.rdb
+*.backup
+*.dump
+*.bak
+
+# Secrets / keys / certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+id_rsa
+id_ed25519
+
+# Logs / OS / IDE / TS
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.tsbuildinfo
+prisma/*.db
+

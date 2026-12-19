@@ -1,0 +1,179 @@
+name: delflow
+
+services:
+  postgres:
+    image: postgres:16.10-alpine
+    container_name: delflow-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-delflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdevpassword}
+      POSTGRES_DB: ${POSTGRES_DB:-delflow}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-delflow} -d ${POSTGRES_DB:-delflow}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - delflow-net
+
+  redis:
+    image: redis:7.4.2-alpine
+    container_name: delflow-redis
+    command:
+      - sh
+      - -c
+      - 'redis-server --appendonly yes $${REDIS_PASSWORD:+--requirepass $$REDIS_PASSWORD}'
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli $${REDIS_PASSWORD:+-a $$REDIS_PASSWORD} ping | grep -q PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - delflow-net
+
+  adminer:
+    image: adminer:5.4.0
+    container_name: delflow-adminer
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - '${ADMINER_PORT:-8080}:8080'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - delflow-net
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: delflow-backend
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-delflow}:${POSTGRES_PASSWORD:-localdevpassword}@postgres:5432/${POSTGRES_DB:-delflow}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      APP_URL: http://localhost:${API_PORT:-4000}
+      FRONTEND_URL: http://localhost:${FRONTEND_PORT:-3000}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_LOCAL_PATH: /var/lib/delflow/uploads
+      STORAGE_DOWNLOAD_TOKEN_SECRET: ${STORAGE_DOWNLOAD_TOKEN_SECRET:?STORAGE_DOWNLOAD_TOKEN_SECRET must be set}
+    volumes:
+      - attachment-storage:/var/lib/delflow/uploads
+    ports:
+      - '${API_PORT:-4000}:4000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:4000/api/v1/health/ready').then(async r=>{const b=await r.json();process.exit(r.ok && b.status==='ok'?0:1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: on-failure
+    networks:
+      - delflow-net
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: delflow-worker
+    command: ['node', 'dist/workers/main.js']
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-delflow}:${POSTGRES_PASSWORD:-localdevpassword}@postgres:5432/${POSTGRES_DB:-delflow}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_LOCAL_PATH: /var/lib/delflow/uploads
+      STORAGE_DOWNLOAD_TOKEN_SECRET: ${STORAGE_DOWNLOAD_TOKEN_SECRET:?STORAGE_DOWNLOAD_TOKEN_SECRET must be set}
+    volumes:
+      - attachment-storage:/var/lib/delflow/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "process.exit(require('fs').readFileSync('/proc/1/cmdline','utf8').includes('dist/workers/main.js')?0:1)",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: on-failure
+    networks:
+      - delflow-net
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+    container_name: delflow-frontend
+    environment:
+      API_INTERNAL_URL: http://backend:4000/api/v1
+    ports:
+      - '${FRONTEND_PORT:-3000}:3000'
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: on-failure
+    networks:
+      - delflow-net
+
+volumes:
+  postgres-data:
+  redis-data:
+  attachment-storage:
+
+networks:
+  delflow-net:
+    driver: bridge

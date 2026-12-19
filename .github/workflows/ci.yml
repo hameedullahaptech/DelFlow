@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  NODE_ENV: test
+  APP_NAME: DelFlow
+  APP_URL: http://localhost:4000
+  FRONTEND_URL: http://localhost:3000
+  API_PREFIX: api/v1
+  DATABASE_URL: postgresql://delflow:delflow@localhost:5432/delflow_test?schema=public
+  REDIS_HOST: localhost
+  REDIS_PORT: 6379
+  REDIS_DB_CACHE: 0
+  REDIS_DB_QUEUE: 1
+  JWT_ACCESS_SECRET: ci-access-secret-with-sufficient-length
+  JWT_REFRESH_SECRET: ci-refresh-secret-with-sufficient-length
+  BCRYPT_ROUNDS: 4
+  ENABLE_DEV_MAIL_INBOX: true
+  AUTH_TEST_CLOCK_OFFSET_MS: 0
+  CORS_ORIGINS: http://localhost:3000
+  LOG_LEVEL: info
+  NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.10-alpine
+        env:
+          POSTGRES_USER: delflow
+          POSTGRES_PASSWORD: delflow
+          POSTGRES_DB: delflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U delflow -d delflow_test"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.4.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Validate Prisma schema
+        run: pnpm --filter @delflow/backend exec prisma validate
+      - name: Validate generated OpenAPI document
+        run: |
+          OPENAPI_OUTPUT="$RUNNER_TEMP/delflow-openapi.json" pnpm --filter @delflow/backend openapi:generate
+          test -s "$RUNNER_TEMP/delflow-openapi.json"
+      - name: Lint
+        run: pnpm lint
+      - name: Check formatting
+        run: pnpm format:check
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit tests
+        run: pnpm test
+      - name: Apply Phase 1 migration and seed
+        run: |
+          pnpm --filter @delflow/backend db:migrate
+          pnpm --filter @delflow/backend db:seed
+          pnpm --filter @delflow/backend db:seed
+      - name: Isolated integration and security tests
+        run: pnpm --filter @delflow/backend test:e2e
+      - name: Service coverage (all *.service.ts)
+        run: pnpm --filter @delflow/backend test:coverage
+      - name: Build
+        run: pnpm build
+      # Additive Phase 5 scope check. The repository-wide gate above remains fail-closed.
+      - name: Check Phase 5 formatting scope
+        if: always()
+        run: pnpm format:check:phase5
+
+  docker-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose definitions
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose -f docker/docker-compose.yml config --quiet

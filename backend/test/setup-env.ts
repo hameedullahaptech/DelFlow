@@ -1,0 +1,20 @@
+import 'reflect-metadata';
+
+process.env.NODE_ENV ??= 'test';
+process.env.APP_NAME ??= 'DelFlow';
+process.env.APP_URL ??= 'http://localhost:4000';
+process.env.FRONTEND_URL ??= 'http://localhost:3000';
+process.env.API_PORT ??= '4000';
+process.env.API_PREFIX ??= 'api/v1';
+process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/delflow_test?schema=public';
+process.env.REDIS_HOST ??= 'localhost';
+process.env.REDIS_PORT ??= '6379';
+process.env.REDIS_DB_CACHE ??= '0';
+process.env.REDIS_DB_QUEUE ??= '1';
+process.env.JWT_ACCESS_SECRET ??= 'test-access-secret-with-sufficient-length';
+process.env.JWT_REFRESH_SECRET ??= 'test-refresh-secret-with-sufficient-length';
+process.env.CORS_ORIGINS ??= 'http://localhost:3000';
+process.env.LOG_LEVEL ??= 'debug';
+process.env.STORAGE_DRIVER ??= 'local';
+process.env.STORAGE_LOCAL_PATH ??= './test-storage/uploads';
+process.env.STORAGE_DOWNLOAD_TOKEN_SECRET ??= 'test-download-token-secret-with-length';

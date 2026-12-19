@@ -1,0 +1,379 @@
+// DelFlow database schema.
+// Phase 0 baseline established migration infrastructure; Phase 1 added the
+// authentication, user and RBAC foundation; Phase 2 adds projects, membership,
+// tasks, comments and attachment metadata. UUID PKs, snake_case identifiers,
+// created_at/updated_at timestamps and soft deletion are enforced here.
+// Absolute instants use @db.Timestamptz; Task.dueDate remains @db.Date.
+// SQL-only partial indexes for soft-deleted tables are defined in the
+// 20261129123000_align_phase1_2_instants_and_partial_indexes migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProjectStatus {
+  active
+  archived
+
+  @@map("project_status")
+}
+
+enum ProjectRole {
+  owner
+  manager
+  contributor
+  viewer
+
+  @@map("project_role")
+}
+
+enum TaskStatus {
+  todo
+  in_progress
+  in_review
+  done
+
+  @@map("task_status")
+}
+
+enum TaskPriority {
+  low
+  medium
+  high
+  urgent
+
+  @@map("task_priority")
+}
+
+enum NotificationType {
+  task_assigned
+  task_status_changed
+  comment_mention
+  due_soon
+  project_invite
+  report_ready
+
+  @@map("notification_type")
+}
+
+enum JobStatus {
+  waiting
+  active
+  completed
+  failed
+  delayed
+
+  @@map("job_status")
+}
+
+model User {
+  id             String    @id @default(uuid()) @db.Uuid
+  email          String    @unique @db.VarChar(255)
+  passwordHash   String    @map("password_hash") @db.VarChar(255)
+  firstName      String    @map("first_name") @db.VarChar(100)
+  lastName       String    @map("last_name") @db.VarChar(100)
+  avatarUrl      String?   @map("avatar_url") @db.VarChar(2048)
+  timezone       String    @default("UTC") @db.VarChar(100)
+  isActive       Boolean   @default(true) @map("is_active")
+  lastLoginAt    DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz
+  refreshTokens  RefreshToken[]
+  resetTokens    PasswordResetToken[]
+  roles          UserRole[]
+  ownedProjects  Project[]        @relation("ProjectOwner")
+  projectMembers ProjectMember[]
+  assignedTasks  Task[]           @relation("TaskAssignee")
+  createdTasks   Task[]           @relation("TaskCreator")
+  comments       TaskComment[]
+  attachments    TaskAttachment[]
+  notifications  Notification[]
+  auditLogs      AuditLog[]
+  reportExports  ReportExport[]
+  settings       Setting[]
+
+  @@index([deletedAt])
+  @@index([isActive, deletedAt])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash") @db.VarChar(64)
+  revoked   Boolean  @default(false)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([revoked])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash") @db.VarChar(64)
+  used      Boolean  @default(false)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([used])
+  @@map("password_reset_tokens")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique @db.VarChar(50)
+  description String?  @db.VarChar(500)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@index([isSystem])
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique @db.VarChar(100)
+  description String?          @db.VarChar(500)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model Project {
+  id             String         @id @default(uuid()) @db.Uuid
+  name           String         @db.VarChar(200)
+  description    String?        @db.Text
+  status         ProjectStatus  @default(active)
+  ownerId        String         @map("owner_id") @db.Uuid
+  organizationId String?        @map("organization_id") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt      DateTime?      @map("deleted_at") @db.Timestamptz
+  owner          User           @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members        ProjectMember[]
+  tasks          Task[]
+  reportExports  ReportExport[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([deletedAt])
+  @@index([ownerId, status])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String      @id @default(uuid()) @db.Uuid
+  projectId String      @map("project_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role      ProjectRole @default(contributor)
+  joinedAt  DateTime    @default(now()) @map("joined_at") @db.Timestamptz
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@index([projectId, role])
+  @@map("project_members")
+}
+
+model Task {
+  id          String         @id @default(uuid()) @db.Uuid
+  projectId   String         @map("project_id") @db.Uuid
+  title       String         @db.VarChar(255)
+  description String?        @db.Text
+  status      TaskStatus     @default(todo)
+  priority    TaskPriority   @default(medium)
+  assigneeId  String?        @map("assignee_id") @db.Uuid
+  createdBy   String         @map("created_by") @db.Uuid
+  dueDate     DateTime?      @map("due_date") @db.Date
+  completedAt DateTime?      @map("completed_at") @db.Timestamptz
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt   DateTime?      @map("deleted_at") @db.Timestamptz
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee    User?          @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  creator     User           @relation("TaskCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  comments    TaskComment[]
+  attachments TaskAttachment[]
+
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([status])
+  @@index([dueDate])
+  @@index([projectId, status])
+  @@index([deletedAt])
+  @@map("tasks")
+}
+
+model TaskComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  content   String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([taskId])
+  @@index([deletedAt])
+  @@map("task_comments")
+}
+
+model TaskAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  taskId     String   @map("task_id") @db.Uuid
+  uploadedBy String   @map("uploaded_by") @db.Uuid
+  fileName   String   @map("file_name") @db.VarChar(255)
+  fileKey    String   @map("file_key") @db.Text
+  mimeType   String   @map("mime_type") @db.VarChar(100)
+  sizeBytes  BigInt   @map("size_bytes")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploader   User     @relation(fields: [uploadedBy], references: [id], onDelete: Restrict)
+
+  @@index([taskId])
+  @@index([deletedAt])
+  @@map("task_attachments")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  payload   Json
+  isRead    Boolean          @default(false) @map("is_read")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
+  projectId   String?  @map("project_id") @db.Uuid
+  taskId      String?  @map("task_id") @db.Uuid
+  module      String   @db.VarChar(50)
+  action      String   @db.VarChar(50)
+  entityId    String   @map("entity_id") @db.Uuid
+  oldData     Json?    @map("old_data")
+  newData     Json?    @map("new_data")
+  ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  requestId   String?  @map("request_id") @db.VarChar(128)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([module, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([projectId, createdAt, id])
+  @@index([taskId, createdAt, id])
+  @@map("audit_logs")
+}
+
+model BullMQJobRecord {
+  id           String    @id @default(uuid()) @db.Uuid
+  queueName    String    @map("queue_name") @db.VarChar(100)
+  bullmqJobId  String    @unique @map("bullmq_job_id") @db.VarChar(200)
+  jobName      String    @map("job_name") @db.VarChar(200)
+  status       JobStatus
+  payload      Json
+  /** Internal replay data; never exposed by admin read endpoints. */
+  replayPayload Json?    @map("replay_payload")
+  result       Json?
+  error        String?   @db.Text
+  attemptsMade Int       @default(0) @map("attempts_made")
+  retriedAt    DateTime? @map("retried_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([queueName, status])
+  @@map("bullmq_jobs")
+}
+
+/** Requester-scoped metadata for asynchronous report exports. */
+model ReportExport {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  format         String    @db.VarChar(10)
+  status         JobStatus @default(waiting)
+  filters        Json
+  idempotencyKey String    @map("idempotency_key") @db.VarChar(128)
+  rowCount       Int?      @map("row_count")
+  fileKey        String?   @map("file_key") @db.Text
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz
+  requestedAt    DateTime  @default(now()) @map("requested_at") @db.Timestamptz
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz
+  errorMessage   String?   @map("error_message") @db.Text
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, requestedAt])
+  @@index([projectId, status])
+  @@map("report_exports")
+}
+
+/** User and system preferences. System rows always have a null user_id. */
+model Setting {
+  id        String   @id @default(uuid()) @db.Uuid
+  scope     String   @db.VarChar(20)
+  userId    String?  @map("user_id") @db.Uuid
+  key       String   @db.VarChar(100)
+  value     Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([scope, userId, key])
+  @@index([userId])
+  @@map("settings")
+}
